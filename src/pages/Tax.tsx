@@ -2,7 +2,7 @@ import { Check, ChevronRight, CircleAlert, Plus } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { shortDate } from '../core/dates'
 import { fmt, fmt0 } from '../core/money'
-import { compute, homeIncome, LINES, workRate, type Result, type Source } from '../core/tax/engine'
+import { compute, homeIncome, LINES, slipMath, workRate, type Result, type Source } from '../core/tax/engine'
 import { REGIONS } from '../core/tax/local'
 import { DEDUCTIONS, EXPENSES, RULES, WORKS, YEARS } from '../core/tax/rules'
 import { DIP, isKind, type TaxItem, type TaxOf } from '../core/tax/types'
@@ -38,7 +38,7 @@ export function TaxPage() {
     <Card title="Cedolini" add={bosses.length ? [['Cedolino', () => open(<SlipSheet year={year} />)]] : undefined}>
       {bosses.length ? <><ul className="jobs">{bosses.map(j => <Payslips key={j.id} year={year} job={j} slips={slips.filter(s => s.data.jobId === j.id)} s={r.sources.find(x => x.id === j.id)!} />)}</ul>
         <div className="btns pad line"><button className="btn small" onClick={() => open(<JobSheet year={year} />)}><Plus aria-hidden />Altro datore di lavoro</button></div></>
-        : <Empty title="Inserisci il primo cedolino"><p>Copia competenze, ritenute, imponibile, detrazioni e IRPEF: da lì parte tutto il calcolo.</p><div className="btns"><button className="btn main" onClick={() => open(<SlipSheet year={year} />)}>Inserisci un cedolino</button><button className="btn" onClick={() => open(<JobSheet year={year} />)}>Ho solo la CU</button></div></Empty>}</Card>
+        : <Empty title="Inserisci il primo cedolino"><p>NoiPA, azienda o altro ente: ogni cedolino ha il suo modulo, con le voci nello stesso ordine del foglio.</p><div className="btns"><button className="btn main" onClick={() => open(<SlipSheet year={year} />)}>Inserisci un cedolino</button><button className="btn" onClick={() => open(<JobSheet year={year} />)}>Ho solo la CU</button></div></Empty>}</Card>
     <Why r={r} waiting={waiting} />
     <div className="grid">
       <div>
@@ -92,9 +92,9 @@ function Payslips({ year, job, slips, s }: { year: number; job: TaxOf<'job'>; sl
     <div className="months" role="group" aria-label={`Cedolini ${j.name}`}>{cells.map(m => { const x = have.get(m), covered = !x && !j.cu && s.from !== 'empty' && !s.missing.includes(m)
       return <button key={m} className={x ? 'on' : covered ? 'cov' : ''} aria-label={`${MONTHS[m]}: ${x ? 'inserito' : covered ? 'compreso nei totali' : 'da inserire'}`} onClick={() => edit(m)}>{FULL(m)}{x ? <Check aria-hidden /> : !covered && <Plus aria-hidden />}</button> })}</div>
     {rows.length > 0 && <table className="slips"><thead><tr><th>Cedolino</th><th className="opt">Lordo</th><th>Imponibile</th><th>IRPEF</th><th>Netto</th></tr></thead>
-      <tbody>{rows.map(({ id, data: x }) => { const p = x.parts, gross = p && (p.base != null || p.extra != null) ? (p.base ?? 0) + (p.extra ?? 0) : null
+      <tbody>{rows.map(({ id, data: x }) => { const p = x.parts, gross = p && slipMath(p, {}).gross
         return <tr key={id} className={months.indexOf(x.month) < last ? 'old' : ''} onClick={() => edit(x.month)}><td><button>{x.ytd ? `Fino ${toMonth(x.month)}` : MONTHS[x.month]}</button></td><td className="opt">{gross == null ? '–' : fmt(gross)}</td><td>{fmt(x.income)}</td><td>{fmt(x.irpef)}</td><td>{p?.net == null ? '–' : fmt(p.net)}</td></tr> })}</tbody>
-      {!j.cu && s.paid && <tfoot><tr><td>Totale inserito</td><td className="opt" /><td>{e0(s.paid.income)}</td><td>{e0(s.paid.irpef)}</td><td /></tr>{left > 0 && <tr className="est"><td>Stima dell’anno</td><td className="opt" /><td>{e0(s.income)}</td><td>{e0(s.irpef)}</td><td /></tr>}</tfoot>}</table>}
+      {!j.cu && s.paid && <tfoot><tr><td>{slips.some(x => x.data.ytd || x.data.ac) ? 'Da inizio anno' : 'Totale inserito'}</td><td className="opt" /><td>{e0(s.paid.income)}</td><td>{e0(s.paid.irpef)}</td><td /></tr>{left > 0 && <tr className="est"><td>Stima dell’anno</td><td className="opt" /><td>{e0(s.income)}</td><td>{e0(s.irpef)}</td><td /></tr>}</tfoot>}</table>}
     {!j.cu && s.later != null && <p className="later"><span>Conguaglio previsto nel cedolino {when}</span><b>{Math.abs(s.later) <= 12 ? 'quasi zero' : `circa ${e0(Math.abs(s.later))} ${side(s.later)}`}</b><small>Lo fa il datore di lavoro sul solo stipendio che ti paga: non è nel risultato del 730.</small></p>}
     <button className="link" onClick={() => open(<CuSheet year={year} job={job} />)}>{j.cu ? `CU ${year + 1} inserita: modifica` : `Ho la CU ${year + 1}: inserisci`}</button></li>
 }

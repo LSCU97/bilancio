@@ -13,10 +13,14 @@ export interface CU { income: number; costs?: number; days?: number; irpef?: num
 /** fixed = contratto a tempo determinato; m13 e m14 = mensilità aggiuntive; noDed = il datore non applica le detrazioni. */
 export interface Job { name: string; type: JobType; fixed: boolean; from: string; to: string; m13: boolean; m14: boolean; family?: boolean; noDed?: boolean; cu?: CU }
 /** Mese 1-12, 13 = tredicesima, 14 = quattordicesima. Con ytd gli importi sono i progressivi dell'anno. */
-export interface Slip { jobId: string; month: number; ytd?: boolean; income: number; irpef: number; ti?: number; somma?: number; parts?: SlipParts }
-/** Le altre voci del cedolino, come le scrive l'utente. adj = conguaglio IRPEF dell'anno (positivo se a debito), già compreso in irpef.
+export interface Slip { jobId: string; month: number; ytd?: boolean; income: number; irpef: number; ti?: number; somma?: number; parts?: SlipParts
+  /** Progressivi da inizio anno letti sullo stesso cedolino: valgono al posto dei mesi precedenti. */ ac?: { income: number; irpef: number } }
+/** Le altre voci del cedolino, come le scrive l'utente: ogni tipo di cedolino ne usa una parte. Importi in centesimi.
+ *  exempt = competenze esenti; soc1-3 = singoli contributi, social = il loro totale se è quello che si copia.
+ *  conf = conguagli e addizionali in un solo totale (NoiPA); adj = conguaglio IRPEF dell'anno (positivo se a debito), già compreso in irpef.
  *  autoIncome e autoIrpef: valori ricavati dalle altre voci e non scritti a mano. */
-export interface SlipParts { base?: number; extra?: number; social?: number; fund?: number; grossTax?: number; ded?: number; dedCut?: number; adj?: number; reg?: number; com?: number; comAcc?: number; other?: number; net?: number; autoIncome?: boolean; autoIrpef?: boolean }
+export interface SlipParts { base?: number; extra?: number; prize?: number; exempt?: number; social?: number; soc1?: number; soc2?: number; soc3?: number; fund?: number; grossTax?: number; ded?: number; dedFam?: number; dedCut?: number
+  adj?: number; conf?: number; reg?: number; com?: number; comAcc?: number; other?: number; net?: number; autoIncome?: boolean; autoIrpef?: boolean }
 export interface Person { name: string; role: 'coniuge' | 'figlio' | 'altro'; birth?: string; share: number; months: number; disabled?: boolean; alone?: boolean }
 export interface Expense { code: string; amount: number; note?: string }
 export interface Deduction { code: string; amount: number; /** Già dedotti dal datore (solo previdenza complementare). */ used?: number; note?: string }

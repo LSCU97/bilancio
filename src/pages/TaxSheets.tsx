@@ -106,21 +106,57 @@ export function JobSheet({ year, item, slips = [], other }: { year: number; item
 }
 
 type DipType = 'noipa' | 'pubblico' | 'privato'
-interface SlipLabels { base: string; extra: string; social: [string, string]; ytd: [string, string]; where: string; year: string }
-const PUB = { base: 'Competenze fisse', extra: 'Competenze accessorie', social: ['Ritenute previdenziali', 'Fondo pensione, fondo credito, TFR o TFS.'] as [string, string] }
-const LABELS: Record<DipType, SlipLabels> = {
-  noipa: { ...PUB, ytd: ['Imponibile AC', 'IRPEF AC'], where: '“AC” vuol dire anno corrente: sono gli importi progressivi del cedolino NoiPA.', year: 'NoiPA fa il conguaglio di un anno nel cedolino di febbraio dell’anno dopo: quello di febbraio non va messo qui.' },
-  pubblico: { ...PUB, ytd: ['Imponibile fiscale progressivo', 'IRPEF progressiva'], where: 'I progressivi di solito sono in fondo al cedolino, nella parte fiscale.', year: 'Di solito è nel cedolino di dicembre o nell’ultimo del contratto.' },
-  privato: { base: 'Retribuzione lorda', extra: 'Straordinari, premi e altro', social: ['Contributi INPS', 'Totale dei contributi a tuo carico.'], ytd: ['Imponibile fiscale annuo', 'IRPEF pagata nell’anno'], where: 'Cerca la riga “Progressivi” in fondo alla busta paga.', year: 'Di solito è nella busta di dicembre o nell’ultima del contratto.' },
+const PARTS = ['base', 'extra', 'prize', 'exempt', 'social', 'soc1', 'soc2', 'soc3', 'fund', 'grossTax', 'ded', 'dedFam', 'dedCut', 'adj', 'conf', 'reg', 'com', 'comAcc', 'other', 'net'] as const
+const SIGNED = ['adj', 'conf', 'other'], KEYS = [...PARTS, 'income', 'irpef', 'ti', 'somma', 'acIncome', 'acIrpef'] as const
+type Key = (typeof KEYS)[number]
+type Entry = [Key, string, string?]
+/** Una parte del foglio. total: riga calcolata sotto i campi; key: la parte che decide il 730; fold: chiusa finché non serve. */
+interface Block { title: string; where?: string; fields: Entry[]; total?: ['gross' | 'social' | 'autoIncome', string]; key?: boolean; fold?: boolean }
+interface Layout { tab: string; name: string; intro: string; month: string; ytd: string; blocks: Block[]; skip: string }
+const ADJ = 'Positivo se te lo trattengono, con il meno se te lo rimborsano.'
+/** Ogni cedolino ha le sue voci, nell'ordine in cui compaiono sul foglio. */
+const LAYOUTS: Record<DipType, Layout> = {
+  noipa: { tab: 'NoiPA', name: 'Cedolino NoiPA', month: 'Prima pagina', ytd: 'Solo i progressivi', intro: 'Copia i totali della prima pagina, “Dati riepilogativi della retribuzione”, nello stesso ordine del foglio.', skip: 'Quinto cedibile, aliquote e importi dell’anno precedente (AP) non servono al calcolo.', blocks: [
+    { title: 'Competenze fisse', fields: [['base', 'Stipendio'], ['prize', 'Altri assegni']] },
+    { title: 'Competenze accessorie', total: ['gross', 'Totale competenze'], fields: [['extra', 'Assegni accessori']] },
+    { title: 'Ritenute', total: ['autoIncome', 'Imponibile del mese'], fields: [['social', 'Previdenziali'], ['irpef', 'Fiscali', 'È l’IRPEF, già al netto delle detrazioni.'], ['other', 'Altre ritenute']] },
+    { title: 'Conguagli fiscali e previdenziali', fields: [['conf', 'Totale', 'Comprende le addizionali. Se è nella colonna “Competenze” mettilo con il meno.']] },
+    { title: 'Netto', fields: [['net', 'Totale netto']] },
+    { title: 'Importi progressivi', where: 'In basso nella prima pagina. Sono il dato più sicuro: comprendono i mesi prima, anche quelli che non hai inserito.', key: true, fields: [['acIncome', 'Imponibile AC'], ['acIrpef', 'IRPEF AC']] },
+    { title: 'Dalla seconda pagina, se servono', where: 'Sono già compresi nei totali sopra: non cambiano il netto.', fold: true, fields: [['income', 'Imponibile del mese'], ['ti', 'Trattamento integrativo', 'L. 21/2020.'], ['somma', 'Somma esente', 'Taglio del cuneo, L. 207/2024.']] },
+  ] },
+  privato: { tab: 'Azienda', name: 'Busta paga', month: 'Busta completa', ytd: 'Solo i progressivi', intro: 'Copia le voci nell’ordine della busta. Quelle che non trovi lasciale vuote.', skip: 'Paga base, contingenza, scatti, ferie, permessi, ratei e TFR non servono al calcolo del 730.', blocks: [
+    { title: 'Competenze', where: 'Al centro, colonna “Competenze”', total: ['gross', 'Totale competenze'], fields: [['base', 'Retribuzione ordinaria', 'Ore o giorni lavorati, ferie, festività, malattia.'], ['extra', 'Straordinari'], ['prize', 'Premi e altro'], ['exempt', 'Voci esenti', 'Rimborsi, trasferte, buoni pasto: non si tassano.']] },
+    { title: 'Contributi sociali', where: 'Sotto le competenze, colonna “Trattenute”', total: ['social', 'Totale contributi'], fields: [['soc1', 'Contributo IVS', 'All’INPS, di solito il 9,19%.'], ['soc2', 'Altri contributi', 'Per esempio FIS o CIGS.'], ['fund', 'Fondo pensione', 'Solo la tua quota, non quella dell’azienda.']] },
+    { title: 'Sezione fiscale', where: 'In basso, “IRPEF” o “Dati fiscali”', key: true, fields: [['income', 'Imponibile fiscale'], ['grossTax', 'Imposta lorda'], ['ded', 'Detrazioni lavoro'], ['dedFam', 'Detrazioni familiari'], ['dedCut', 'Ulteriore detrazione', 'Taglio del cuneo, L. 207/2024.'], ['irpef', 'Imposta netta'], ['adj', 'Conguaglio IRPEF', `Di solito a dicembre o a fine contratto. ${ADJ}`]] },
+    { title: 'Somme aggiunte in busta', fields: [['ti', 'Trattamento integrativo', 'L. 21/2020, ex bonus Renzi.'], ['somma', 'Somma esente', 'Taglio del cuneo, L. 207/2024.']] },
+    { title: 'Addizionali e altre trattenute', where: 'Colonna “Trattenute”', fields: [['reg', 'Regionale'], ['com', 'Comunale, saldo'], ['comAcc', 'Comunale, acconto'], ['other', 'Altre trattenute', 'Sindacato, anticipi, cessione del quinto, fondo sanitario.']] },
+    { title: 'Netto', fields: [['net', 'Netto a pagare']] },
+    { title: 'Progressivi', where: 'In fondo alla busta, se ci sono', fold: true, fields: [['acIncome', 'Imponibile fiscale progressivo'], ['acIrpef', 'IRPEF progressiva', 'Al netto delle detrazioni.']] },
+  ] },
+  pubblico: { tab: 'Altro ente', name: 'Cedolino dell’ente', month: 'Cedolino completo', ytd: 'Solo i progressivi', intro: 'Ogni ente usa un suo modello: copia le voci che trovi e lascia vuote le altre.', skip: 'Ferie, permessi e quota cedibile non servono al calcolo del 730.', blocks: [
+    { title: 'Competenze', total: ['gross', 'Totale competenze'], fields: [['base', 'Stipendio e voci fisse', 'Tabellare, anzianità, indennità mensili.'], ['extra', 'Voci accessorie', 'Turni, straordinari, produttività.'], ['exempt', 'Voci esenti', 'Rimborsi e trasferte: non si tassano.']] },
+    { title: 'Ritenute previdenziali', total: ['social', 'Totale ritenute previdenziali'], fields: [['soc1', 'Fondo pensione', 'CPDEL, CPS o CTPS, di solito tra 8,80% e 8,85%.'], ['soc2', 'Fondo credito', 'Di solito lo 0,35%.'], ['soc3', 'TFS o TFR'], ['fund', 'Fondo integrativo', 'Per esempio Perseo Sirio.']] },
+    { title: 'Ritenute fiscali', key: true, fields: [['income', 'Imponibile fiscale'], ['grossTax', 'IRPEF lorda'], ['ded', 'Detrazioni lavoro'], ['dedFam', 'Detrazioni familiari'], ['dedCut', 'Ulteriore detrazione', 'Taglio del cuneo, L. 207/2024.'], ['irpef', 'IRPEF netta'], ['adj', 'Conguaglio IRPEF', `Di solito a dicembre o a febbraio: qui metti solo quello di quest’anno. ${ADJ}`]] },
+    { title: 'Somme aggiunte in busta', fields: [['ti', 'Trattamento integrativo', 'L. 21/2020.'], ['somma', 'Somma esente', 'Taglio del cuneo, L. 207/2024.']] },
+    { title: 'Addizionali e altre ritenute', fields: [['reg', 'Regionale'], ['com', 'Comunale, saldo'], ['comAcc', 'Comunale, acconto'], ['other', 'Altre ritenute', 'Sindacato, prestiti, assicurazioni.']] },
+    { title: 'Netto', fields: [['net', 'Netto in busta']] },
+    { title: 'Progressivi', where: 'Se il cedolino li riporta', fold: true, fields: [['acIncome', 'Imponibile fiscale progressivo'], ['acIrpef', 'IRPEF progressiva', 'Al netto delle detrazioni.']] },
+  ] },
 }
 /** "a marzo", "ad aprile". */
 export const toMonth = (m: number) => `${MONTHS[m][0] === 'A' ? 'ad' : 'a'} ${MONTHS[m].toLowerCase()}`
 /** Ordine in cui arrivano i cedolini durante l'anno. */
 const FLOW = [1, 2, 3, 4, 5, 6, 14, 7, 8, 9, 10, 11, 13, 12]
 export const jobMonths = (j: Job, year: number) => { const a = j.from < `${year}-01-01` ? 1 : +j.from.slice(5, 7), b = j.to > `${year}-12-31` ? 12 : +j.to.slice(5, 7); return FLOW.filter(m => m === 13 ? j.m13 : m === 14 ? j.m14 : m >= a && m <= b) }
-const slipForm = (s?: Slip) => { const p = s?.parts ?? {}; return { mode: s?.ytd ? 'ytd' as const : 'month' as 'ytd' | 'month', income: p.autoIncome ? '' : txt(s?.income), irpef: p.autoIrpef ? '' : txt(s && s.irpef - (p.adj ?? 0)), ti: txt(s?.ti), somma: txt(s?.somma),
-  base: txt(p.base), extra: txt(p.extra), social: txt(p.social), fund: txt(p.fund), grossTax: txt(p.grossTax), ded: txt(p.ded), dedCut: txt(p.dedCut), adj: txt(p.adj), reg: txt(p.reg), com: txt(p.com), comAcc: txt(p.comAcc), other: txt(p.other), net: txt(p.net) } }
-const PARTS = ['base', 'extra', 'social', 'fund', 'grossTax', 'ded', 'dedCut', 'adj', 'reg', 'com', 'comAcc', 'other', 'net'] as const
+const slipForm = (s?: Slip, type?: JobType) => {
+  let p = s?.parts ?? {}
+  // Cedolini NoiPA scritti quando il modulo aveva le voci singole: si leggono come totali della prima pagina.
+  if (type === 'noipa' && p.conf == null && [p.grossTax, p.fund, p.reg, p.com, p.comAcc, p.adj].some(x => x != null)) p = { ...p, autoIrpef: undefined, social: p.social != null ? p.social + (p.fund ?? 0) : undefined, conf: (p.reg ?? 0) + (p.com ?? 0) + (p.comAcc ?? 0) + (p.adj ?? 0) - (s?.ti ?? 0) - (s?.somma ?? 0) }
+  const own = s?.ytd ? { acIncome: s.income, acIrpef: s.irpef } : { acIncome: s?.ac?.income, acIrpef: s?.ac?.irpef, income: p.autoIncome ? undefined : s?.income, irpef: p.autoIrpef || !s ? undefined : s.irpef - (p.adj ?? 0) }
+  const all: Partial<Record<Key, number>> = { ...p, ti: s?.ti, somma: s?.somma, ...own }
+  return { mode: s?.ytd ? 'ytd' as const : 'month' as 'ytd' | 'month', ...Object.fromEntries(KEYS.map(k => [k, txt(all[k])])) as Record<Key, string> }
+}
 
 /** Il cedolino, sezione per sezione. Senza datore di lavoro lo crea insieme al primo cedolino. */
 export function SlipSheet({ year, jobId, month }: { year: number; jobId?: string; month?: number }) {
@@ -129,50 +165,58 @@ export function SlipSheet({ year, jobId, month }: { year: number; jobId?: string
   const find = (j: string, m: number) => slips.find(s => s.data.jobId === j && s.data.month === m)
   const next = (j?: TaxOf<'job'>) => { const have = new Set(slips.filter(s => s.data.jobId === j?.id).map(s => s.data.month)); return (j ? jobMonths(j.data, year) : FLOW).find(m => !have.has(m)) ?? 1 }
   const first = jobs.find(j => j.id === jobId) ?? (jobId === '' ? undefined : jobs[0])
-  const [v, set] = useForm({ jobId: first?.id ?? '', month: month ?? next(first), type: 'noipa' as DipType, name: '', det: false, from: `${year}-01-01`, to: `${year}-12-31`, ...slipForm(first && find(first.id, month ?? next(first))?.data) }), [tried, setTried] = useState(false)
-  const job = jobs.find(j => j.id === v.jobId), item = find(v.jobId, v.month), type = (job?.data.type ?? v.type) as DipType, L = LABELS[type], ytd = v.mode === 'ytd'
+  const [v, set] = useForm({ jobId: first?.id ?? '', month: month ?? next(first), type: 'noipa' as DipType, name: '', det: false, from: `${year}-01-01`, to: `${year}-12-31`, ...slipForm(first && find(first.id, month ?? next(first))?.data, first?.data.type) }), [tried, setTried] = useState(false)
+  const job = jobs.find(j => j.id === v.jobId), item = find(v.jobId, v.month), type = (job?.data.type ?? v.type) as DipType, L = LAYOUTS[type], ytd = v.mode === 'ytd'
   const months = job ? jobMonths(job.data, year) : FLOW.filter(m => m !== 14), prev = job && months.slice(0, months.indexOf(v.month)).reverse().map(m => find(job.id, m)).find(s => s && !s.data.ytd && s.data.month <= 12)
-  const pick = (j: string, m: number) => { setTried(false); const old = find(j, m); set({ jobId: j, month: m, ...(old || item ? slipForm(old?.data) : {}) }) }
-  const parts = Object.fromEntries(PARTS.map(k => [k, val(v[k])])) as SlipParts, calc = slipMath(ytd ? {} : parts, { income: val(v.income), irpef: val(v.irpef), ti: val(v.ti), somma: val(v.somma) })
-  const over = !!calc.irpef && !!calc.income && calc.irpef > calc.income * 0.6, gap = !ytd && parts.net != null && calc.net != null ? parts.net - calc.net : null
+  const pick = (j: string, m: number) => { setTried(false); const old = find(j, m); set({ jobId: j, month: m, ...(old || item ? slipForm(old?.data, jobs.find(x => x.id === j)?.data.type) : {}) }) }
+  // Contano solo i campi di questo tipo di cedolino, anche se prima ne era stato scelto un altro.
+  const shown = new Set<Key>(L.blocks.flatMap(b => b.fields.map(f => f[0]))), at = (k: Key) => shown.has(k) ? val(v[k]) : undefined
+  const parts = Object.fromEntries(PARTS.map(k => [k, at(k)])) as SlipParts, ac = at('acIncome') && at('acIrpef') != null ? { income: at('acIncome')!, irpef: at('acIrpef')! } : undefined
+  const calc = slipMath(ytd ? {} : parts, { income: at('income'), irpef: at('irpef'), ...(type !== 'noipa' && { ti: at('ti'), somma: at('somma') }) }), full = !!(calc.income && calc.income > 0) && calc.irpef != null
+  const over = !ytd && !!calc.irpef && !!calc.income && calc.irpef > calc.income * 0.6, acOver = !!ac && ac.irpef > ac.income * 0.6, gap = !ytd && parts.net != null && calc.net != null ? parts.net - calc.net : null
+  const okMonth = !ytd && full, half = (at('acIncome') != null) !== (at('acIrpef') != null), missing = ytd ? !ac : !full && !ac
   const dates = v.from && v.to && v.from <= v.to && v.to >= `${year}-01-01` && v.from <= `${year}-12-31`
-  const f = (k: (typeof PARTS)[number] | 'ti' | 'somma', label: string, hint?: ReactNode, neg?: boolean) => <Cash label={label} hint={hint} value={v[k]} on={x => set({ [k]: x })} tried={tried} neg={neg} />
   const store = async (then?: number) => {
     setTried(true)
-    if (PARTS.some(k => bad(v[k], k === 'adj')) || [v.income, v.ti, v.somma].some(x => bad(x)) || bad(v.irpef, true) || !(calc.income && calc.income > 0) || calc.irpef == null || over || (!job && (!v.name.trim() || !dates))) { toast('Controlla i campi segnati in rosso'); return }
+    if ([...shown].some(k => bad(v[k], SIGNED.includes(k) || k === 'irpef' || k === 'acIrpef')) || missing || half || over || acOver || (!job && (!v.name.trim() || !dates))) { toast('Controlla i campi segnati in rosso'); return }
     const id = job?.id ?? newId()
     if (!job) await saveItem('job', year, { name: v.name.trim(), type: v.type, fixed: v.det, from: v.from, to: v.to, m13: true, m14: false }, id)
-    const extra = ytd ? {} : { ...parts, autoIncome: val(v.income) == null || undefined, autoIrpef: val(v.irpef) == null || undefined }
-    const data: Slip = { jobId: id, month: v.month, ytd: ytd || undefined, income: calc.income, irpef: calc.irpef + (ytd ? 0 : parts.adj ?? 0), ti: val(v.ti), somma: val(v.somma), ...(Object.values(extra).some(x => x != null) && { parts: extra }) }
+    const extra: SlipParts = ytd ? {} : { ...parts, autoIncome: at('income') == null && okMonth || undefined, autoIrpef: at('irpef') == null && okMonth || undefined }
+    const data: Slip = { jobId: id, month: v.month, ti: at('ti'), somma: at('somma'), ...(okMonth ? { income: calc.income!, irpef: calc.irpef! + (parts.adj ?? 0), ac } : { ytd: true, ...ac! }), ...(Object.values(extra).some(x => x != null) && { parts: extra }) }
     await saveItem('slip', year, data, `slip_${id}_${v.month}`); setTried(false)
     if (then) { set({ jobId: id, month: then, ...slipForm() }); toast(`${MONTHS[v.month]} salvato`); document.querySelector('.sheet .body')?.scrollTo(0, 0) } else { close(); toast('Cedolino salvato') }
   }
+  const before = job ? slips.filter(s => s.data.jobId === job.id && !s.data.ytd && FLOW.indexOf(s.data.month) < FLOW.indexOf(v.month)) : []
+  const show = ([k, label, hint]: Entry): ReactNode => {
+    const neg = SIGNED.includes(k) || k === 'irpef' || k === 'acIrpef', wrong = tried && bad(v[k], neg) && 'Importo non valido: scrivi per esempio 1.250,00.'
+    let h: ReactNode = hint, err: string | false | undefined = wrong
+    if (k === 'income') { h = calc.autoIncome != null ? `Dalle voci sopra: ${fmt(calc.autoIncome)}. Scrivilo solo se sul foglio è diverso.` : type === 'noipa' ? 'Competenze meno ritenute previdenziali.' : 'Competenze tassate meno contributi.'; err ||= tried && missing && !(calc.income && calc.income > 0) && 'Serve per il calcolo: scrivilo, oppure compila competenze e contributi.' }
+    if (type === 'noipa' && (k === 'base' || k === 'social')) err ||= tried && missing && !ytd && at(k) == null && 'Serve per il calcolo, se non scrivi i progressivi.'
+    if (k === 'irpef') { if (calc.autoIrpef != null) h = `Lorda meno detrazioni: ${fmt(calc.autoIrpef)}.`; err ||= tried && (missing && calc.irpef == null ? 'Serve per il calcolo: scrivi l’importo, anche 0.' : over && 'È troppo alta rispetto all’imponibile: controlla di non averli scambiati.') }
+    if (k === 'acIncome') { const sum = before.reduce((a, s) => a + s.data.income, calc.income ?? 0); if (!ytd && before.length > 0 && full) h = `Somma dei mesi inseriti: ${fmt(sum)}.`; err ||= tried && (ytd ? !ac : half) && !val(v.acIncome) && 'Scrivi l’imponibile da inizio anno.' }
+    if (k === 'acIrpef') err ||= tried && (ytd || half) && at('acIrpef') == null ? 'Scrivi l’IRPEF da inizio anno, anche 0.' : tried && acOver && 'È troppo alta rispetto all’imponibile: controlla di non averli scambiati.'
+    return <Field key={k} label={label} hint={h} error={err}><Money value={v[k]} onChange={x => set({ [k]: x } as Partial<typeof v>)} sign={neg} /></Field>
+  }
+  const block = (b: Block) => {
+    const body = <>{b.where && <p className="hint">{b.where}</p>}{b.key && !ytd && type !== 'noipa' && <p className="hint">Da qui parte il calcolo del 730.</p>}<div className="row2 tight">{b.fields.map(show)}</div>
+      {b.total && calc[b.total[0]] != null && <p className="sum"><span>{b.total[1]}</span><b>{fmt(calc[b.total[0]]!)}</b></p>}
+      {b.fields.some(f => f[0] === 'net') && gap != null && (Math.abs(gap) <= 100 ? <p className="match"><Check2 aria-hidden />Il cedolino torna.</p> : <p className="match off"><CircleAlert aria-hidden />Con queste voci il netto sarebbe {fmt(calc.net!)}, cioè {fmt(Math.abs(gap))} {gap < 0 ? 'in più' : 'in meno'}: manca una voce o c’è un importo sbagliato.</p>)}</>
+    return b.fold && !ytd ? <details key={b.title} className="part" open={b.fields.some(f => v[f[0]]) || undefined}><summary>{b.title}</summary>{body}</details> : <div key={b.title} className={'part' + (b.key ? ' key' : '')}><h3>{b.title}</h3>{body}</div>
+  }
   const order = job ? months : FLOW.filter(m => m !== 14), after = item || ytd ? undefined : order.slice(order.indexOf(v.month) + 1).find(m => !find(v.jobId, m))
-  return <Sheet title={item ? 'Modifica cedolino' : 'Nuovo cedolino'} onSubmit={() => store()} extra={item ? <Del item={item} what="Cedolino eliminato" /> : after ? <button type="button" className="btn" onClick={() => store(after)}>Salva e vai {toMonth(after)}</button> : null}>
-    <div className="row2 tight">{jobs.length > 0 && <Field label="Datore di lavoro"><select value={v.jobId} onChange={e => { const j = jobs.find(x => x.id === e.target.value); pick(e.target.value, j && !jobMonths(j.data, year).includes(v.month) ? next(j) : v.month) }}>{jobs.map(j => <option key={j.id} value={j.id}>{j.data.name}</option>)}<option value="">Nuovo datore di lavoro</option></select></Field>}
+  return <Sheet title={item ? `${L.name}: modifica` : L.name} onSubmit={() => store()} extra={item ? <Del item={item} what="Cedolino eliminato" /> : after ? <button type="button" className="btn" onClick={() => store(after)}>Salva e vai {toMonth(after)}</button> : null}>
+    <div className="row2 tight">{jobs.length > 0 && <Field label="Datore di lavoro"><select value={v.jobId} onChange={e => { const j = jobs.find(x => x.id === e.target.value); pick(e.target.value, j && !jobMonths(j.data, year).includes(v.month) ? next(j) : v.month) }}>{jobs.map(j => <option key={j.id} value={j.id}>{j.data.name}</option>)}<option value="">Nuovo</option></select></Field>}
       <Field label={`Mese del ${year}`}><select value={v.month} onChange={e => pick(v.jobId, +e.target.value)}>{months.map(m => <option key={m} value={m}>{MONTHS[m]}{find(v.jobId, m) ? ' ✓' : ''}</option>)}</select></Field></div>
-    {!job && <div className="part"><h3>Datore di lavoro</h3><Field label="Tipo di cedolino"><select value={v.type} onChange={e => set({ type: e.target.value as DipType })}>{DIP.map(k => <option key={k} value={k}>{JOBS[k].label}</option>)}</select></Field>
+    {!job && <div className="part"><h3>Che cedolino è?</h3><Seg label="Tipo di cedolino" value={v.type} onChange={type => set({ type })} options={DIP.map(k => [k as DipType, LAYOUTS[k as DipType].tab])} /><p className="hint">{JOBS[v.type].hint}</p>
       <Field label="Nome" error={tried && !v.name.trim() && 'Scrivi il nome del datore di lavoro.'}><input value={v.name} maxLength={50} placeholder="Scuola, azienda, ente" onChange={e => set({ name: e.target.value })} /></Field>
       <Seg label="Contratto" value={v.det ? 'det' : 'ind'} onChange={x => set({ det: x === 'det' })} options={[['ind', 'Indeterminato'], ['det', 'A termine']]} />
       <div className="row2 tight"><Field label="Dal" error={tried && !dates && `Le date devono toccare il ${year}.`}><input type="date" value={v.from} onChange={e => set({ from: e.target.value })} /></Field><Field label="Al"><input type="date" value={v.to} onChange={e => set({ to: e.target.value })} /></Field></div></div>}
-    <Seg label="Importi" value={v.mode} onChange={mode => set({ mode })} options={[['month', 'Cedolino del mese'], ['ytd', 'Solo i totali dell’anno']]} />
-    {ytd ? <><p className="hint">Per fare prima: basta il cedolino più recente, perché i totali comprendono anche i mesi prima. {L.where}</p>
-      <Cash label={L.ytd[0]} value={v.income} on={income => set({ income })} need tried={tried} /><Cash label={L.ytd[1]} value={v.irpef} on={irpef => set({ irpef })} neg tried={tried} hint={tried && calc.irpef == null ? <span className="err">Scrivi l’IRPEF trattenuta, anche 0.</span> : 'Al netto delle detrazioni.'} />
-      <div className="row2 tight">{f('ti', 'Trattamento integrativo')}{f('somma', 'Bonus cuneo fiscale')}</div></>
-    : <><p className="hint">Copia le voci dal cedolino. Per il 730 contano <b>imponibile fiscale</b> e <b>IRPEF netta</b>: se lasci vuoti quei due campi li calcolo dalle altre voci.</p>
-      {prev && !v.base && !v.income && <button type="button" className="btn small start" onClick={() => set({ ...slipForm(prev.data), mode: 'month' })}>Copia gli importi di {MONTHS[prev.data.month].toLowerCase()}</button>}
-      <div className="part"><h3>Competenze</h3><div className="row2 tight">{f('base', L.base)}{f('extra', L.extra)}</div>{calc.gross != null && <p className="sum"><span>Totale lordo</span><b>{fmt(calc.gross)}</b></p>}</div>
-      <div className="part"><h3>Ritenute previdenziali</h3><div className="row2 tight">{f('social', L.social[0], L.social[1])}{f('fund', 'Previdenza complementare', 'Espero o altro fondo, se c’è.')}</div></div>
-      <div className="part key"><h3>Ritenute fiscali</h3>
-        <Field label="Imponibile fiscale" hint={calc.autoIncome != null ? `Dalle voci sopra: ${fmt(calc.autoIncome)}. Scrivilo solo se sul cedolino è diverso.` : 'La cifra su cui si calcola l’IRPEF: lordo meno ritenute previdenziali.'} error={tried && (bad(v.income) ? 'Importo non valido: scrivi per esempio 1.250,00.' : !(calc.income && calc.income > 0) && 'Serve per il calcolo: scrivilo, oppure compila competenze e ritenute previdenziali.')}><Money value={v.income} onChange={income => set({ income })} /></Field>
-        <div className="row2 tight">{f('grossTax', 'IRPEF lorda')}{f('ded', 'Detrazioni', 'Lavoro dipendente e familiari a carico.')}{f('dedCut', 'Ulteriore detrazione', 'Quella del cuneo fiscale, se è a parte.')}
-          <Field label="IRPEF netta" hint={calc.autoIrpef != null ? `Lorda meno detrazioni: ${fmt(calc.autoIrpef)}.` : 'Quella davvero trattenuta.'} error={tried && (bad(v.irpef, true) ? 'Importo non valido.' : calc.irpef == null ? 'Serve per il calcolo: scrivila, anche 0.' : over && 'È troppo alta rispetto all’imponibile: controlla di non averli scambiati.')}><Money value={v.irpef} onChange={irpef => set({ irpef })} sign /></Field></div>
-        <Cash label={`Conguaglio IRPEF del ${year}`} value={v.adj} on={adj => set({ adj })} neg tried={tried} hint={`Solo se c’è: positivo se te lo trattengono, con il meno se te lo rimborsano. ${L.year}`} /></div>
-      <div className="part"><h3>Bonus in busta</h3><div className="row2 tight">{f('ti', 'Trattamento integrativo', 'Fino a 100 € al mese (D.L. 3/2020).')}{f('somma', 'Bonus cuneo fiscale', 'Somma esente L. 207/2024.')}</div></div>
-      <div className="part"><h3>Addizionali e altre trattenute</h3><p className="hint">Non cambiano il 730 di quest’anno: le addizionali trattenute ora riguardano quasi tutte il {year - 1}. Servono a controllare il netto.</p>
-        <div className="row2 tight">{f('reg', 'Addizionale regionale')}{f('com', 'Addizionale comunale, saldo')}{f('comAcc', 'Addizionale comunale, acconto')}{f('other', 'Altre ritenute', 'Sindacato, prestiti, assicurazioni.')}</div></div>
-      <div className="part"><h3>Netto</h3>{f('net', 'Netto in busta')}
-        {gap != null && (Math.abs(gap) <= 100 ? <p className="match"><Check2 aria-hidden />Il cedolino torna.</p> : <p className="match off"><CircleAlert aria-hidden />Con queste voci il netto sarebbe {fmt(calc.net!)}, cioè {fmt(Math.abs(gap))} {gap < 0 ? 'in più' : 'in meno'}: manca una voce o c’è un importo sbagliato.</p>)}</div></>}
+    <Seg label="Importi" value={v.mode} onChange={mode => set({ mode })} options={[['month', L.month], ['ytd', L.ytd]]} />
+    {ytd ? <><p className="hint">Per fare prima: basta il cedolino più recente, perché i progressivi comprendono anche i mesi prima.</p>{L.blocks.filter(b => b.fields.some(f => f[0] === 'acIncome')).map(block)}
+      <div className="part"><h3>Bonus da inizio anno</h3><div className="row2 tight">{show(['ti', 'Trattamento integrativo'])}{show(['somma', 'Somma esente', 'Taglio del cuneo, L. 207/2024.'])}</div></div></>
+    : <><p className="hint">{L.intro}</p>
+      {prev && !v.base && !v.income && <button type="button" className="btn small start" onClick={() => set({ ...slipForm(prev.data, type), mode: 'month', acIncome: '', acIrpef: '', adj: '' })}>Copia gli importi di {MONTHS[prev.data.month].toLowerCase()}</button>}
+      {L.blocks.map(block)}<p className="hint">{L.skip}</p></>}
   </Sheet>
 }
 export function CuSheet({ year, job }: { year: number; job: TaxOf<'job'> }) {

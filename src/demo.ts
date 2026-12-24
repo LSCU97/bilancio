@@ -48,10 +48,12 @@ export function demoData(today: string): Snapshot {
   tax('scuola', 'job', { name: 'Istituto scolastico', type: 'noipa', fixed: false, from: '2019-09-01', to: `${year}-12-31`, m13: true, m14: false })
   tax('uni', 'job', { name: 'Università', type: 'cococo', fixed: true, from: `${year}-03-01`, to: `${year}-05-31`, m13: false, m14: false, cu: { income: 40000, irpef: 0 } })
   tax('conf', 'job', { name: 'Seminario', type: 'occasionale', fixed: false, from: `${year}-10-01`, to: `${year}-10-31`, m13: false, m14: false, cu: { income: 15800, irpef: 3160 } })
-  // Cedolini inventati, uno per mese fino a quello scorso.
+  // Cedolini NoiPA inventati, uno per mese fino a quello scorso.
+  const ac = { income: 0, irpef: 0 }
   for (let m = 1; m <= Math.max(1, +today.slice(5, 7) - 1); m++) {
-    const extra = m % 3 === 0 ? 14500 : 0, base = 212400, social = Math.round((base + extra) * 0.0915), income = base + extra - social, grossTax = Math.round(income * 0.23), ded = 18260, dedCut = 8330, reg = m >= 3 && m <= 11 ? 4270 : 0, com = m >= 3 && m <= 11 ? 1990 : 0, comAcc = m >= 3 && m <= 11 ? 880 : 0, irpef = grossTax - ded - dedCut
-    tax(`slip${m}`, 'slip', { jobId: 'd-scuola', month: m, income, irpef, parts: { base, extra: extra || undefined, social, grossTax, ded, dedCut, reg, com, comAcc, net: income - irpef - reg - com - comAcc } })
+    const extra = m % 3 === 0 ? 14500 : 0, base = 194900, prize = 17500, gross = base + prize + extra, social = Math.round(gross * 0.0915), income = gross - social, irpef = Math.round(income * 0.23) - 26590, conf = m >= 3 && m <= 11 ? 7140 : 0
+    ac.income += income; ac.irpef += irpef
+    tax(`slip${m}`, 'slip', { jobId: 'd-scuola', month: m, income, irpef, ac: { ...ac }, parts: { base, prize, extra: extra || undefined, social, conf, net: income - irpef - conf, autoIncome: true } })
   }
   tax('med', 'expense', { code: 'sanitarie', amount: 61240, note: 'Dentista e farmacia' })
   s.tax.push({ id: `tax_${year}_profile`, updatedAt: 1, year, kind: 'profile', data: { region: '08', comune: 'H501' } } as TaxItem)

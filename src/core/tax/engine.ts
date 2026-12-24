@@ -33,7 +33,13 @@ export function employer(j: Job, income: number, days: number, x: EmployerCtx) {
 }
 const rank = (m: number) => m === 14 ? 6.5 : m === 13 ? 11.5 : m
 /** Previsione dell'anno dai cedolini: i mesi mancanti valgono come la media di quelli inseriti. Importi in centesimi. */
-const used = (slips: Slip[]) => { const list = [...slips].sort((p, q) => rank(p.month) - rank(q.month)), last = list.findLast(s => s.ytd); return last ? [last, ...list.filter(s => rank(s.month) > rank(last.month))] : list }
+/** I cedolini che contano: l'ultimo con i progressivi vale per tutti i mesi prima. */
+const used = (slips: Slip[]) => {
+  const list = [...slips].sort((p, q) => rank(p.month) - rank(q.month)), i = list.findLastIndex(s => s.ytd || s.ac)
+  if (i < 0) return list
+  const s = list[i], till = (f: (s: Slip) => number | undefined) => sum(list.slice(0, i + 1), x => f(x) ?? 0)
+  return [s.ac ? { ...s, ytd: true, ...s.ac, ti: till(x => x.ti), somma: till(x => x.somma) } : s, ...list.slice(i + 1)]
+}
 export function project(j: Job, slips: Slip[], year: number) {
   const a = +clampYear(j.from, year, false).slice(5, 7), b = +clampYear(j.to, year, true).slice(5, 7), months = Math.max(0, b - a + 1)
   const all = used(slips), last = all.find(s => s.ytd), rest = all.filter(s => s !== last), seen = new Set(rest.map(s => s.month))
@@ -84,11 +90,12 @@ export function workRate(w: Work, year: number) {
 
 /** Ricava dalle voci del cedolino imponibile, IRPEF e netto attesi. Importi in centesimi. */
 export function slipMath(p: SlipParts, x: { income?: number; irpef?: number; ti?: number; somma?: number }) {
-  const n = (v?: number) => v ?? 0, gross = n(p.base) + n(p.extra), hasGross = p.base != null || p.extra != null
-  const autoIncome = hasGross && p.social != null ? gross - n(p.social) - n(p.fund) : undefined, autoIrpef = p.grossTax != null ? Math.max(0, p.grossTax - n(p.ded) - n(p.dedCut)) : undefined
+  const n = (v?: number) => v ?? 0, all = (...v: (number | undefined)[]) => v.some(k => k != null) ? v.reduce<number>((a, k) => a + n(k), 0) : undefined
+  const gross = all(p.base, p.extra, p.prize, p.exempt), social = p.social ?? all(p.soc1, p.soc2, p.soc3), left = gross != null && social != null ? gross - social - n(p.fund) : undefined
+  const autoIncome = left != null ? left - n(p.exempt) : undefined, autoIrpef = p.grossTax != null ? Math.max(0, p.grossTax - n(p.ded) - n(p.dedFam) - n(p.dedCut)) : undefined
   const income = x.income ?? autoIncome, irpef = x.irpef ?? autoIrpef
-  const net = hasGross && p.social != null && irpef != null ? gross - n(p.social) - n(p.fund) - irpef - n(p.adj) - n(p.reg) - n(p.com) - n(p.comAcc) - n(p.other) + n(x.ti) + n(x.somma) : undefined
-  return { gross: hasGross ? gross : undefined, autoIncome, autoIrpef, income, irpef, net }
+  const net = left != null && irpef != null ? left - irpef - n(p.adj) - n(p.conf) - n(p.reg) - n(p.com) - n(p.comAcc) - n(p.other) + n(x.ti) + n(x.somma) : undefined
+  return { gross, social: all(social, p.fund), autoIncome, autoIrpef, income, irpef, net }
 }
 
 export interface Result {

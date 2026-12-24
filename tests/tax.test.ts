@@ -154,9 +154,21 @@ describe('previsione dai cedolini', () => {
   })
   it('cedolino: ricava imponibile, IRPEF e netto dalle voci', () => {
     const p = { base: 212400, extra: 14500, social: 20761, grossTax: 47412, ded: 18260, dedCut: 8330, reg: 4270, com: 1990, comAcc: 880 }
-    expect(slipMath(p, {})).toEqual({ gross: 226900, autoIncome: 206139, autoIrpef: 20822, income: 206139, irpef: 20822, net: 178177 })
+    expect(slipMath(p, {})).toEqual({ gross: 226900, social: 20761, autoIncome: 206139, autoIrpef: 20822, income: 206139, irpef: 20822, net: 178177 })
     expect(slipMath({ ...p, adj: 5000, fund: 1000 }, { income: 205000, irpef: 20000, ti: 100 })).toMatchObject({ income: 205000, irpef: 20000, net: 178177 + 822 - 5000 - 1000 + 100 })
     expect(slipMath({ grossTax: 10000, ded: 15000 }, {})).toMatchObject({ autoIrpef: 0, income: undefined, net: undefined })
+  })
+  it('cedolino NoiPA: l’esempio della guida ufficiale torna al centesimo', () => {
+    const r = slipMath({ base: 213157, prize: 32750, extra: 33800, social: 30513, other: 1504, conf: 8164 }, { irpef: 53568 })
+    expect(r).toMatchObject({ gross: 279707, income: 249194, net: 185958 })
+  })
+  it('busta paga privata: contributi, voci esenti e detrazioni separate', () => {
+    const r = slipMath({ base: 190000, extra: 12000, prize: 8000, exempt: 6000, soc1: 19299, soc2: 560, fund: 2100, grossTax: 43247, ded: 16000, dedFam: 5000, dedCut: 8300, reg: 3000, com: 900, comAcc: 400, other: 1500 }, { ti: 0 })
+    expect(r).toMatchObject({ gross: 216000, social: 21959, autoIncome: 188041, autoIrpef: 13947, net: 216000 - 21959 - 13947 - 5800 })
+  })
+  it('i progressivi scritti sul cedolino valgono al posto dei mesi prima', () => {
+    const p = project(job(), [s(1, 1800, { ti: 5000 }), s(6, 2000, { ti: 5000, ac: { income: 1200000, irpef: 150000 } }), s(7, 2000)], 2026)
+    expect(p.missing).toEqual([8, 9, 10, 11, 12, 13]); expect([p.irpef, p.income, p.ti]).toEqual([170000, 2600000, 10000])
   })
   it('conguaglio in busta: NoiPA lo fa a febbraio, fuori dal 730; gli altri nell’ultimo cedolino', () => {
     const all = (o: Partial<Slip> = {}) => Array.from({ length: 13 }, (_, i) => item('slip', s(i + 1, 2000, { irpef: 20000, ...(i === 11 ? o : {}) }), 2026, 's' + i))

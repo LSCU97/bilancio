@@ -219,6 +219,7 @@ h3 { font-size: 16px; font-weight: 650; }
 .later { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin: 14px 18px 0; padding: 12px 14px; border-radius: 12px; background: var(--soft); font-size: 15px; } .later small { flex-basis: 100%; color: var(--ink2); }
 .part { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); } .part h3 { font-size: 17px; } .part .sum { display: flex; justify-content: space-between; padding: 10px 13px; border-radius: 10px; background: var(--soft); } .part .sum b { font-variant-numeric: tabular-nums; }
 .part.key { background: var(--soft); border: 0; border-radius: 14px; padding: 14px; margin-inline: -4px; } .part.key input { background: var(--card); } .btn.start { justify-self: start; }
+.part .row2.tight > :last-child:nth-child(odd) { grid-column: 1 / -1; } .part summary { font-size: 17px; font-weight: 650; min-height: 44px; display: flex; align-items: center; cursor: pointer; } .part summary::after { content: ''; width: 9px; height: 9px; margin: -4px 4px 0 auto; border: solid var(--ink2); border-width: 0 2px 2px 0; rotate: 45deg; } .part summary::-webkit-details-marker { display: none; } details.part[open] { display: grid; }
 .row2.tight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 
 /* finestre */
