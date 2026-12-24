@@ -1,6 +1,6 @@
 import towns from '../src/core/tax/comuni.txt?raw'
 import { describe, expect, it } from 'vitest'
-import { compute, homeIncome, project, unionDays, workRate } from '../src/core/tax/engine'
+import { compute, homeIncome, project, slipMath, unionDays, workRate } from '../src/core/tax/engine'
 import { comTax, parseCom, provRegion, REGIONS, regionTax } from '../src/core/tax/local'
 import { childDed, childMonths, extraDed, irpef, otherDed, sommaEsente, spouseDed, workDed } from '../src/core/tax/rules'
 import type { CU, Job, Payloads, Slip, TaxItem, TaxKind } from '../src/core/tax/types'
@@ -151,6 +151,19 @@ describe('previsione dai cedolini', () => {
       if (r.balance !== 0 || r.parts.some(p => Math.abs(p.value) > 2)) wrong.push(`${year} ${region} ${income}: ${JSON.stringify(r.parts.filter(p => p.value))}`)
     }
     expect(wrong).toEqual([])
+  })
+  it('cedolino: ricava imponibile, IRPEF e netto dalle voci', () => {
+    const p = { base: 212400, extra: 14500, social: 20761, grossTax: 47412, ded: 18260, dedCut: 8330, reg: 4270, com: 1990, comAcc: 880 }
+    expect(slipMath(p, {})).toEqual({ gross: 226900, autoIncome: 206139, autoIrpef: 20822, income: 206139, irpef: 20822, net: 178177 })
+    expect(slipMath({ ...p, adj: 5000, fund: 1000 }, { income: 205000, irpef: 20000, ti: 100 })).toMatchObject({ income: 205000, irpef: 20000, net: 178177 + 822 - 5000 - 1000 + 100 })
+    expect(slipMath({ grossTax: 10000, ded: 15000 }, {})).toMatchObject({ autoIrpef: 0, income: undefined, net: undefined })
+  })
+  it('conguaglio in busta: NoiPA lo fa a febbraio, fuori dal 730; gli altri nell’ultimo cedolino', () => {
+    const all = (o: Partial<Slip> = {}) => Array.from({ length: 13 }, (_, i) => item('slip', s(i + 1, 2000, { irpef: 20000, ...(i === 11 ? o : {}) }), 2026, 's' + i))
+    const run = (type: Job['type'], o?: Partial<Slip>) => compute(2026, [item('job', job({ type }), 2026, 'a'), ...all(o)]), due = 26000 * 0.23 - (1910 + 1190 * 2000 / 13000) - 65 - 1000
+    const n = run('noipa'); expect(n.balance).toBe(0); expect(n.sources[0].later).toBeCloseTo(due - 2600, -1); expect(n.sources[0].paid).toEqual({ income: 26000, irpef: 2600 })
+    const gap = Math.round(due - 2600), a = run('privato'); expect(a.warn.some(w => w.includes('conguaglio'))).toBe(true); expect(Math.abs(a.parts[0].value - gap)).toBeLessThan(3)
+    const b = run('privato', { irpef: 20000 + gap * 100, parts: { adj: gap * 100 } }); expect(b.balance).toBe(0); expect(b.warn.some(w => w.includes('conguaglio'))).toBe(false)
   })
   it('giorni contemporanei contati una volta', () => {
     expect(unionDays([job({ from: '2026-01-01', to: '2026-06-30' }), job({ from: '2026-06-01', to: '2026-08-31' })], 2026)).toBe(243); expect(unionDays([job({ from: '2025-09-01', to: '2027-08-31' })], 2026)).toBe(365)

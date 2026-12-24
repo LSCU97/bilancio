@@ -1,7 +1,7 @@
 import { diffDays } from '../dates'
 import { comTax, regionTax, type Kids, type LocalCtx } from './local'
 import { DEDUCTIONS, EXPENSES, RULES, WORKS, childDed, childMonths, eu, extraDed, irpef, marginal, mobiliCap, otherDed, parentDed, sommaEsente, spouseDed, workDed } from './rules'
-import { DIP, isKind, type CU, type Home, type Job, type Person, type Slip, type TaxItem, type TaxProfile, type Work } from './types'
+import { DIP, isKind, type CU, type Home, type Job, type Person, type Slip, type SlipParts, type TaxItem, type TaxProfile, type Work } from './types'
 
 const c = (cents?: number) => eu((cents ?? 0) / 100)
 const sum = <T>(l: T[], f: (x: T) => number) => l.reduce((a, x) => a + f(x), 0)
@@ -18,7 +18,9 @@ export function unionDays(jobs: Job[], y: number) {
 }
 
 /** Un reddito pronto per il calcolo, in euro interi. */
-export interface Source { id: string; job: Job; income: number; days: number; irpef: number; reg: number; com: number; comNext: number; ti: number; somma: number; from: 'cu' | 'slips' | 'forecast' | 'empty'; seen: number; missing: number[] }
+export interface Source { id: string; job: Job; income: number; days: number; irpef: number; reg: number; com: number; comNext: number; ti: number; somma: number; from: 'cu' | 'slips' | 'forecast' | 'empty'; seen: number; missing: number[]
+  /** Somma dei cedolini inseriti, prima della previsione. */ paid?: { income: number; irpef: number }
+  /** Conguaglio che il datore deve ancora fare in busta, positivo se a debito. */ later?: number }
 interface EmployerCtx { year: number; profile: TaxProfile; com?: string; family: (R: number) => number; local: Omit<LocalCtx, 'gross'> }
 /** Quanto trattiene un datore di lavoro che conosce solo il proprio stipendio (conguaglio di fine anno). */
 export function employer(j: Job, income: number, days: number, x: EmployerCtx) {
@@ -31,15 +33,15 @@ export function employer(j: Job, income: number, days: number, x: EmployerCtx) {
 }
 const rank = (m: number) => m === 14 ? 6.5 : m === 13 ? 11.5 : m
 /** Previsione dell'anno dai cedolini: i mesi mancanti valgono come la media di quelli inseriti. Importi in centesimi. */
+const used = (slips: Slip[]) => { const list = [...slips].sort((p, q) => rank(p.month) - rank(q.month)), last = list.findLast(s => s.ytd); return last ? [last, ...list.filter(s => rank(s.month) > rank(last.month))] : list }
 export function project(j: Job, slips: Slip[], year: number) {
   const a = +clampYear(j.from, year, false).slice(5, 7), b = +clampYear(j.to, year, true).slice(5, 7), months = Math.max(0, b - a + 1)
-  const list = [...slips].sort((p, q) => rank(p.month) - rank(q.month)), last = list.findLast(s => s.ytd), rest = last ? list.filter(s => rank(s.month) > rank(last.month)) : list
-  const used = last ? [last, ...rest] : rest, seen = new Set(rest.map(s => s.month))
+  const all = used(slips), last = all.find(s => s.ytd), rest = all.filter(s => s !== last), seen = new Set(rest.map(s => s.month))
   if (last) { for (let m = a; m <= Math.min(b, last.month > 12 ? Math.floor(rank(last.month)) : last.month); m++) seen.add(m); if (rank(last.month) >= 6.5) seen.add(14); if (rank(last.month) >= 11.5) seen.add(13) }
   const wanted = [...Array.from({ length: months }, (_, i) => a + i), ...(j.m13 ? [13] : []), ...(j.m14 ? [14] : [])]
   const unit = (m: number) => m > 12 ? months / 12 : 1, missing = wanted.filter(m => !seen.has(m))
-  const income = sum(used, s => s.income), units = sum(wanted.filter(m => seen.has(m)), unit)
-  return { income: income + (units ? Math.round(income / units * sum(missing, unit)) : 0), irpef: sum(used, s => s.irpef), ti: sum(used, s => s.ti ?? 0), somma: sum(used, s => s.somma ?? 0), seen: wanted.length - missing.length, missing }
+  const income = sum(all, s => s.income), units = sum(wanted.filter(m => seen.has(m)), unit)
+  return { income: income + (units ? Math.round(income / units * sum(missing, unit)) : 0), irpef: sum(all, s => s.irpef), mean: units ? income / units : 0, units, extra: sum(missing.filter(m => m > 12), unit), ti: sum(all, s => s.ti ?? 0), somma: sum(all, s => s.somma ?? 0), seen: wanted.length - missing.length, missing }
 }
 export function source(id: string, j: Job, slips: Slip[], x: EmployerCtx): Source {
   const days = j.cu?.days ?? jobDays(j, x.year), base = { id, job: j, days, seen: 0, missing: [] as number[] }
@@ -51,7 +53,13 @@ export function source(id: string, j: Job, slips: Slip[], x: EmployerCtx): Sourc
   if (j.cu) return fromCU(j.cu)
   if (!slips.length) return { ...base, income: 0, irpef: 0, reg: 0, com: 0, comNext: 0, ti: 0, somma: 0, from: 'empty' }
   const p = project(j, slips, x.year), income = c(p.income), e = employer(j, income, days, x), done = !p.missing.length
-  return { ...base, income, irpef: done ? c(p.irpef) : e.irpef, reg: e.reg, com: e.com, comNext: e.comNext, ti: done ? c(p.ti) : e.ti, somma: done ? c(p.somma) : e.somma, from: done ? 'slips' : 'forecast', seen: p.seen, missing: p.missing }
+  const paid = { income: c(sum(used(slips), s => s.income)), irpef: c(p.irpef) }, settled = slips.some(s => s.parts?.adj)
+  // Mesi mancanti: stessa IRPEF media di quelli inseriti. Tredicesima e quattordicesima: aliquota piena, senza detrazioni.
+  const months = p.missing.filter(m => m < 13).length, withheld = c(p.irpef + (p.units ? p.irpef / p.units * months : 0) + p.mean * p.extra * marginal(x.year, income) / 100)
+  const later = settled ? undefined : e.irpef - withheld
+  // NoiPA chiude l'anno a febbraio di quello dopo: la CU riporta le ritenute già conguagliate, non la somma dei cedolini.
+  if (done && j.type === 'noipa' && !settled) return { ...base, income, ...e, from: 'slips', seen: p.seen, paid, later }
+  return { ...base, paid, later: done ? undefined : later, income, irpef: done ? c(p.irpef) : e.irpef, reg: e.reg, com: e.com, comNext: e.comNext, ti: done ? c(p.ti) : e.ti, somma: done ? c(p.somma) : e.somma, from: done ? 'slips' : 'forecast', seen: p.seen, missing: p.missing }
 }
 
 /** Reddito di un immobile: quota tassata con l'IRPEF e quota in cedolare secca. */
@@ -72,6 +80,15 @@ export function workRate(w: Work, year: number) {
   const t = WORKS[w.type], n = year - w.year + 1, cap = w.type === 'mobili' ? mobiliCap(w.year) : t.cap
   const spent = Math.min(c(w.amount), cap ?? Infinity)
   return { n, on: n >= 1 && n <= w.parts, spent, det: n >= 1 && n <= w.parts ? spent * w.rate / 100 / w.parts : 0 }
+}
+
+/** Ricava dalle voci del cedolino imponibile, IRPEF e netto attesi. Importi in centesimi. */
+export function slipMath(p: SlipParts, x: { income?: number; irpef?: number; ti?: number; somma?: number }) {
+  const n = (v?: number) => v ?? 0, gross = n(p.base) + n(p.extra), hasGross = p.base != null || p.extra != null
+  const autoIncome = hasGross && p.social != null ? gross - n(p.social) - n(p.fund) : undefined, autoIrpef = p.grossTax != null ? Math.max(0, p.grossTax - n(p.ded) - n(p.dedCut)) : undefined
+  const income = x.income ?? autoIncome, irpef = x.irpef ?? autoIrpef
+  const net = hasGross && p.social != null && irpef != null ? gross - n(p.social) - n(p.fund) - irpef - n(p.adj) - n(p.reg) - n(p.com) - n(p.comAcc) - n(p.other) + n(x.ti) + n(x.somma) : undefined
+  return { gross: hasGross ? gross : undefined, autoIncome, autoIrpef, income, irpef, net }
 }
 
 export interface Result {
@@ -188,6 +205,10 @@ export function compute(year: number, items: TaxItem[], comRates?: string): Resu
     }
     const given = sum(live, s => s.job.noDed || s.job.type === 'assimilato' || s.job.type === 'occasionale' ? 0 : workDed(s.income, s.days, s.job.fixed)), right = Math.max(w1, w2)
     if (s1.length > 1 && given > right + 50) why.push(`Le detrazioni da lavoro spettano una volta sola: i datori di lavoro insieme ne hanno riconosciute circa ${euro(given)}, sul reddito totale spettano ${euro(right)}.`)
+  }
+  for (const s of live) if (s.from === 'slips' && s.job.type !== 'noipa' && !slips.some(x => x.jobId === s.id && x.parts?.adj)) {
+    const e = employer(s.job, s.income, s.days, ctx), gap = e.irpef - s.irpef
+    if (Math.abs(gap) > 50) warn.push(`${s.job.name}: l’IRPEF dei cedolini è ${euro(Math.abs(gap))} ${gap > 0 ? 'in meno' : 'in più'} di quella dovuta su questo stipendio. Controlla se nell’ultimo cedolino c’è un conguaglio da inserire.`)
   }
   if (l[70] > 0) why.push(`Va restituito il trattamento integrativo per ${euro(l[70])}: con un reddito di ${euro(R)} ${ti ? 'spetta solo in parte' : 'non spetta più'}.`)
   if (l[69] > 0) why.push(`Ti spettano ${euro(l[69])} di trattamento integrativo non ancora ricevuti.`)

@@ -9,7 +9,7 @@ import { DIP, isKind, type TaxItem, type TaxOf } from '../core/tax/types'
 import { newId, save } from '../db'
 import { Guilloche } from '../ui/Guilloche'
 import { Empty, PageHead, Seg, useApi, useData } from '../ui/kit'
-import { comText, CuSheet, ExpenseSheet, HOME_USES, HomeSheet, JOBS, JobSheet, LEASES, LeaseSheet, MONTHS, PersonSheet, ProfileSheet, RealSheet, RENT_TAX, SlipSheet, useTowns, WorkSheet } from './TaxSheets'
+import { comText, CuSheet, ExpenseSheet, HOME_USES, HomeSheet, jobMonths, JOBS, JobSheet, LEASES, LeaseSheet, MONTHS, PersonSheet, ProfileSheet, RealSheet, RENT_TAX, SlipSheet, toMonth, useTowns, WorkSheet } from './TaxSheets'
 
 const e0 = (euro: number) => fmt0(euro * 100)
 const side = (v: number) => v > 0 ? 'a debito' : v < 0 ? 'a favore' : 'in pari'
@@ -24,7 +24,7 @@ export function TaxPage() {
   const items = d.tax.filter(t => t.year === year), of = <K extends TaxItem['kind']>(k: K) => items.filter(isKind(k))
   const profile = of('profile')[0], towns = useTowns(!!profile?.data.comune), town = towns?.find(t => t.code === profile?.data.comune), waiting = !!profile?.data.comune && !towns
   const rates = town?.rates[year], r = useMemo(() => compute(year, items, rates), [d.tax, year, rates]), real = of('check')[0]
-  const jobs = of('job').sort((a, b) => +DIP.includes(b.data.type) - +DIP.includes(a.data.type) || a.data.name.localeCompare(b.data.name)), slips = of('slip'), before = d.tax.filter(t => t.year === year - 1 && ['profile', 'person', 'home', 'work', 'lease'].includes(t.kind))
+  const jobs = of('job').sort((a, b) => a.data.name.localeCompare(b.data.name)), bosses = jobs.filter(j => DIP.includes(j.data.type)), others = jobs.filter(j => !DIP.includes(j.data.type)), slips = of('slip'), before = d.tax.filter(t => t.year === year - 1 && ['profile', 'person', 'home', 'work', 'lease'].includes(t.kind))
   const fresh = before.length > 0 && !items.some(t => ['profile', 'person', 'home', 'work', 'lease'].includes(t.kind))
   const copy = async () => {
     for (const t of before) await save('tax', t.kind === 'profile' ? { ...t, id: `tax_${year}_profile`, year, data: { region: (t as TaxOf<'profile'>).data.region, comune: (t as TaxOf<'profile'>).data.comune, disabled: (t as TaxOf<'profile'>).data.disabled } } : { ...t, id: newId(), year })
@@ -35,11 +35,15 @@ export function TaxPage() {
     <PageHead title="Calcolo conguaglio a debito o a favore 730" back />
     <Seg label="Anno dei redditi" value={String(year)} onChange={y => setYear(+y)} options={YEARS.map(y => [String(y), `Redditi ${y}`])} />
     <Verdict r={r} waiting={waiting} />
+    <Card title="Cedolini" add={bosses.length ? [['Cedolino', () => open(<SlipSheet year={year} />)]] : undefined}>
+      {bosses.length ? <><ul className="jobs">{bosses.map(j => <Payslips key={j.id} year={year} job={j} slips={slips.filter(s => s.data.jobId === j.id)} s={r.sources.find(x => x.id === j.id)!} />)}</ul>
+        <div className="btns pad line"><button className="btn small" onClick={() => open(<JobSheet year={year} />)}><Plus aria-hidden />Altro datore di lavoro</button></div></>
+        : <Empty title="Inserisci il primo cedolino"><p>Copia competenze, ritenute, imponibile, detrazioni e IRPEF: da lì parte tutto il calcolo.</p><div className="btns"><button className="btn main" onClick={() => open(<SlipSheet year={year} />)}>Inserisci un cedolino</button><button className="btn" onClick={() => open(<JobSheet year={year} />)}>Ho solo la CU</button></div></Empty>}</Card>
+    <Why r={r} waiting={waiting} />
     <div className="grid">
       <div>
-        <Card title="Redditi" add={[['Reddito', () => open(<JobSheet year={year} />)]]}>
-          {jobs.length ? <ul className="jobs">{jobs.map(j => <JobCard key={j.id} year={year} job={j} slips={slips.filter(s => s.data.jobId === j.id)} s={r.sources.find(x => x.id === j.id)!} />)}</ul>
-            : <Empty title="Inizia dallo stipendio"><p>Aggiungi ogni datore di lavoro e ogni compenso, anche i più piccoli: sono spesso quelli a creare il debito.{year < LATEST && ` Per il ${year} non servono i cedolini: basta la CU.`}</p></Empty>}</Card>
+        <Card title="Altri compensi" add={[['Compenso', () => open(<JobSheet year={year} other />)]]}>{others.length > 0 ? <ul className="list">{others.map(j => { const x = r.sources.find(s => s.id === j.id)!; return <Item key={j.id} title={j.data.name} text={`${JOBS[j.data.type].label}. IRPEF trattenuta ${e0(x.irpef)}`} amt={fmt(j.data.cu?.income ?? 0)} onClick={() => open(<JobSheet year={year} item={j} />)} /> })}</ul>
+          : <p className="hint">Contratti con l’università, commissioni, prestazioni occasionali. Inseriscili anche se piccoli: sono spesso quelli a creare il debito.</p>}</Card>
         <Card title="I tuoi dati"><ul className="list"><Item title={p?.region ? REGIONS[p.region].name : 'Regione e comune da scegliere'} onClick={() => open(<ProfileSheet year={year} item={profile} />)}
           text={p?.comRates ? `Addizionale comunale scritta a mano: ${comText(p.comRates)}` : town ? `${town.name} (${town.prov}): ${comText(rates)}` : 'Servono per le addizionali. Qui vanno anche gli acconti già pagati.'} /></ul>
           {fresh && <button className="btn wide" onClick={copy}>Copia famiglia, casa e lavori dal {year - 1}</button>}</Card>
@@ -63,28 +67,36 @@ export function TaxPage() {
 }
 
 function Verdict({ r, waiting }: { r: Result; waiting: boolean }) {
-  if (!r.ready || waiting) return <section className="verdict"><Guilloche /><p>Conguaglio sui redditi {r.year}</p><strong className="soft">{waiting ? 'Calcolo…' : 'Ancora nessun reddito'}</strong>{!waiting && <p>Aggiungi un reddito e i dati di un cedolino: il risultato compare qui e si aggiorna a ogni modifica.</p>}</section>
+  if (!r.ready || waiting) return <section className="verdict"><Guilloche /><p>Conguaglio sui redditi {r.year}</p><strong className="soft">{waiting ? 'Calcolo…' : 'Ancora nessun cedolino'}</strong>{!waiting && <p>Inserisci almeno un cedolino: il risultato compare qui e si aggiorna a ogni modifica.</p>}</section>
   const b = r.balance
-  return <><section className="verdict"><Guilloche />
+  return <section className="verdict"><Guilloche />
     <p>{r.forecast ? 'Previsione' : 'Stima'} sui redditi {r.year}</p>
     <strong>{e0(Math.abs(b))} <em>{side(b)}</em></strong>
     <p>{b > 0 ? `Ti verrebbero trattenuti dallo stipendio da luglio ${r.year + 1}, anche a rate.` : b < 0 ? `Ti verrebbero rimborsati in busta paga da luglio ${r.year + 1}.` : 'Quanto hai già pagato corrisponde a quanto devi.'}{r.nextTotal > 0 && <> In più ci sono <b>{e0(r.nextTotal)}</b> di acconti per il {r.year + 1}.</>}</p>
     <ul>{r.parts.filter(p => p.value !== 0).map(p => <li key={p.key}><span>{p.label}</span><b>{e0(Math.abs(p.value))} {side(p.value)}</b>{p.skipped && <small>fino a 12 € non si trattiene e non si rimborsa</small>}</li>)}{r.next.map(p => <li key={p.label} className="next"><span>{p.label}</span><b>{e0(p.value)}</b></li>)}</ul>
   </section>
-    {r.warn.map(w => <p key={w} className="notice small"><CircleAlert aria-hidden /><span>{w}</span></p>)}
-    {r.why.length > 0 && <section className="card pad"><h2>Perché esce questo risultato</h2><ul className="steps">{r.why.map(w => <li key={w}>{w}</li>)}</ul></section>}</>
 }
+const Why = ({ r, waiting }: { r: Result; waiting: boolean }) => !r.ready || waiting ? null : <>
+  {r.warn.map(w => <p key={w} className="notice small"><CircleAlert aria-hidden /><span>{w}</span></p>)}
+  {r.why.length > 0 && <section className="card pad"><h2>Perché esce questo risultato</h2><ul className="steps">{r.why.map(w => <li key={w}>{w}</li>)}</ul></section>}</>
 
-function JobCard({ year, job, slips, s }: { year: number; job: TaxOf<'job'>; slips: TaxOf<'slip'>[]; s: Source }) {
-  const { open } = useApi(), j = job.data, dip = DIP.includes(j.type), a = j.from < `${year}-01-01` ? 1 : +j.from.slice(5, 7), b = j.to > `${year}-12-31` ? 12 : +j.to.slice(5, 7)
-  const cells = [...Array.from({ length: 12 }, (_, i) => i + 1), ...(j.m13 ? [13] : []), ...(j.m14 ? [14] : [])], have = new Map(slips.map(x => [x.data.month, x]))
-  const status = s.from === 'cu' ? (dip ? 'Dalla CU' : '') : s.from === 'slips' ? 'Tutti i cedolini inseriti' : s.from === 'forecast' ? `Previsione a fine anno da ${s.seen === 1 ? 'un mese' : s.seen + ' mensilità'}` : 'Nessun cedolino'
-  return <li><button className="top" onClick={() => open(<JobSheet year={year} item={job} slips={slips} />)}><span className="what"><b>{j.name}</b><small>{JOBS[j.type].label}{j.type !== 'occasionale' && (a > 1 || b < 12) && `, dal ${shortDate(j.from, String(year))} al ${shortDate(j.to, String(year))}`}</small></span><ChevronRight aria-hidden className="chev" /></button>
-    {s.from !== 'empty' && <dl><div><dt>Imponibile</dt><dd>{e0(s.income)}</dd></div><div><dt>IRPEF trattenuta</dt><dd>{e0(s.irpef)}</dd></div>{s.ti + s.somma > 0 && <div><dt>Bonus in busta</dt><dd>{e0(s.ti + s.somma)}</dd></div>}</dl>}
-    {status && <p className="status">{status}</p>}
-    {dip && <><div className="months" role="group" aria-label={`Cedolini ${j.name}`}>{cells.filter(m => m > 12 || (m >= a && m <= b)).map(m => { const x = have.get(m), covered = !x && s.from !== 'empty' && s.from !== 'cu' && !s.missing.includes(m)
-      return <button key={m} className={x ? 'on' : covered ? 'cov' : ''} aria-label={`${MONTHS[m]}: ${x ? 'inserito' : covered ? 'compreso nei totali' : 'da inserire'}`} onClick={() => open(<SlipSheet year={year} job={job} month={m} item={x} />)}>{m === 13 ? '13ª' : m === 14 ? '14ª' : MONTHS[m].slice(0, 3)}{x && <Check aria-hidden />}</button> })}</div>
-      <button className="link" onClick={() => open(<CuSheet year={year} job={job} />)}>{j.cu ? `CU ${year + 1} inserita: modifica` : `Ho la CU ${year + 1}: inserisci`}</button></>}</li>
+const FULL = (m: number) => m === 13 ? '13ª' : m === 14 ? '14ª' : MONTHS[m].slice(0, 3)
+/** I cedolini di un datore di lavoro: mesi da riempire, importi inseriti e conguaglio atteso in busta. */
+function Payslips({ year, job, slips, s }: { year: number; job: TaxOf<'job'>; slips: TaxOf<'slip'>[]; s: Source }) {
+  const { open } = useApi(), j = job.data, months = jobMonths(j, year), cells = [...months].sort((a, b) => a - b), have = new Map(slips.map(x => [x.data.month, x]))
+  const edit = (month: number) => open(<SlipSheet year={year} jobId={job.id} month={month} />), rows = months.map(m => have.get(m)).filter(x => !!x), part = j.from > `${year}-01-01` || j.to < `${year}-12-31`
+  const left = cells.filter(m => s.from === 'empty' || s.missing.includes(m)).length, when = j.type === 'noipa' ? `di febbraio ${year + 1}` : j.to < `${year}-12-31` ? 'di fine contratto' : 'di dicembre'
+  const last = slips.filter(x => x.data.ytd).map(x => months.indexOf(x.data.month)).sort((a, b) => b - a)[0] ?? -1
+  return <li><button className="top" onClick={() => open(<JobSheet year={year} item={job} slips={slips} />)}><span className="what"><b>{j.name}</b><small>{JOBS[j.type].label}{part && `, dal ${shortDate(j.from, String(year))} al ${shortDate(j.to, String(year))}`}</small></span><ChevronRight aria-hidden className="chev" /></button>
+    {j.cu ? <p className="status">Il calcolo usa la CU: imponibile {e0(s.income)}, IRPEF {e0(s.irpef)}.</p> : <p className="status">{rows.length ? left ? `${left === 1 ? 'Manca un cedolino' : `Mancano ${left} cedolini`}: stimo l’anno intero con la media degli altri.` : 'Ci sono tutti i cedolini dell’anno.' : 'Tocca un mese e copia gli importi dal cedolino.'}</p>}
+    <div className="months" role="group" aria-label={`Cedolini ${j.name}`}>{cells.map(m => { const x = have.get(m), covered = !x && !j.cu && s.from !== 'empty' && !s.missing.includes(m)
+      return <button key={m} className={x ? 'on' : covered ? 'cov' : ''} aria-label={`${MONTHS[m]}: ${x ? 'inserito' : covered ? 'compreso nei totali' : 'da inserire'}`} onClick={() => edit(m)}>{FULL(m)}{x ? <Check aria-hidden /> : !covered && <Plus aria-hidden />}</button> })}</div>
+    {rows.length > 0 && <table className="slips"><thead><tr><th>Cedolino</th><th className="opt">Lordo</th><th>Imponibile</th><th>IRPEF</th><th>Netto</th></tr></thead>
+      <tbody>{rows.map(({ id, data: x }) => { const p = x.parts, gross = p && (p.base != null || p.extra != null) ? (p.base ?? 0) + (p.extra ?? 0) : null
+        return <tr key={id} className={months.indexOf(x.month) < last ? 'old' : ''} onClick={() => edit(x.month)}><td><button>{x.ytd ? `Fino ${toMonth(x.month)}` : MONTHS[x.month]}</button></td><td className="opt">{gross == null ? '–' : fmt(gross)}</td><td>{fmt(x.income)}</td><td>{fmt(x.irpef)}</td><td>{p?.net == null ? '–' : fmt(p.net)}</td></tr> })}</tbody>
+      {!j.cu && s.paid && <tfoot><tr><td>Totale inserito</td><td className="opt" /><td>{e0(s.paid.income)}</td><td>{e0(s.paid.irpef)}</td><td /></tr>{left > 0 && <tr className="est"><td>Stima dell’anno</td><td className="opt" /><td>{e0(s.income)}</td><td>{e0(s.irpef)}</td><td /></tr>}</tfoot>}</table>}
+    {!j.cu && s.later != null && <p className="later"><span>Conguaglio previsto nel cedolino {when}</span><b>{Math.abs(s.later) <= 12 ? 'quasi zero' : `circa ${e0(Math.abs(s.later))} ${side(s.later)}`}</b><small>Lo fa il datore di lavoro sul solo stipendio che ti paga: non è nel risultato del 730.</small></p>}
+    <button className="link" onClick={() => open(<CuSheet year={year} job={job} />)}>{j.cu ? `CU ${year + 1} inserita: modifica` : `Ho la CU ${year + 1}: inserisci`}</button></li>
 }
 
 function Steps({ r, real }: { r: Result; real?: TaxOf<'check'> }) {

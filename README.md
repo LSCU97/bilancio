@@ -35,7 +35,7 @@ Movimenti automatici e righe importate dalla banca hanno un identificativo calco
 - `rules.ts`: regole nazionali per anno. Per aggiungere un anno si aggiunge una voce a `RULES` e si rivedono le funzioni.
 - `local.ts`: addizionali regionali, con soglie e detrazioni di ogni regione.
 - `comuni.txt`: aliquote di tutti i comuni, generato da `scripts/comuni.py` dagli elenchi ufficiali.
-- `engine.ts`: previsione di fine anno, calcolo dei righi, saldo, acconti e spiegazioni.
+- `engine.ts`: lettura del cedolino voce per voce (`slipMath`), previsione di fine anno, conguaglio atteso in busta, calcolo dei righi, saldo, acconti e spiegazioni.
 
 Fonti: istruzioni 730/2026, bozza delle istruzioni 730/2027, circolare 4/E del 16 maggio 2025 (Agenzia delle Entrate); addizionali regionali e comunali 2025 e 2026 (Dipartimento delle Finanze, dicembre 2026). Il risultato è una stima. **Da rivedere quando escono le istruzioni definitive del 730/2027.**
 
