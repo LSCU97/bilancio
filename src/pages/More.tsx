@@ -1,4 +1,4 @@
-import { ChevronRight, Download, FileSpreadsheet, Info as InfoI, Landmark, Plus, ShieldCheck, Smartphone, Tag, Upload } from 'lucide-react'
+import { ChevronRight, Download, FileSpreadsheet, FileText, Info as InfoI, Landmark, Plus, ShieldCheck, Smartphone, Tag, Upload } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { decryptBackup, encryptBackup, readHeader } from '../core/backup'
 import { toCsv } from '../core/csvExport'
@@ -20,6 +20,8 @@ const backupAge = (last: string | undefined, today: string) => !last ? 'Mai fatt
 export function More() {
   const d = useData()
   return <><PageHead title="Altro" />
+    <section className="card"><h2>Strumenti</h2><ul className="list">
+      <Row to="730" icon={<FileText />} title="Conguaglio 730" text="Quanto sarà a debito o a favore" /></ul></section>
     <section className="card"><h2>I tuoi dati</h2><ul className="list">
       <Row to="backup" icon={<ShieldCheck />} title="Backup e passaggio al PC" text={backupAge(d.meta.lastBackup as string, d.today)} />
       <Row to="importa" icon={<Upload />} title="Importa dalla banca" text="Estratto conto in CSV o Excel" />
@@ -178,7 +180,7 @@ export function Restore({ first }: { first?: boolean }) {
     }} /></Field>
     {text && !res && <form onSubmit={async e => { e.preventDefault(); setErr(''); setBusy(true); try { setRes(await decryptBackup(text, p)) } catch (x) { setErr((x as Error).message) } setBusy(false) }}>
       <Field label="Password del backup"><input type="password" id="backup-password" autoComplete="current-password" value={p} onChange={e => setP(e.target.value)} /></Field><button className="btn main" disabled={busy || !p}>{busy ? 'Apertura…' : 'Apri il backup'}</button></form>}
-    {res && <><p>Backup del <b>{new Date(res.createdAt).toLocaleString('it-IT', { dateStyle: 'long', timeStyle: 'short' })}</b>: {live('accounts')} conti, {live('txs')} movimenti, {live('recurrings')} scadenze.</p>
+    {res && <><p>Backup del <b>{new Date(res.createdAt).toLocaleString('it-IT', { dateStyle: 'long', timeStyle: 'short' })}</b>: {live('accounts')} conti, {live('txs')} movimenti, {live('recurrings')} scadenze{live('tax') > 0 && ' e i dati del 730'}.</p>
       <div className="btns"><button className="btn main" onClick={async () => { const r = await applyMerge(res.snap); end(r.added + r.updated + r.removed ? `Backup unito: ${r.added} nuovi, ${r.updated} aggiornati, ${r.removed} eliminati` : 'Era già tutto aggiornato') }}>{first ? 'Carica' : 'Unisci'}</button>
         {!first && <ConfirmBtn label="Sostituisci tutto" ask="Confermi? Cancella i dati attuali" onConfirm={async () => { await replaceAll(res.snap); end('Archivio sostituito con il backup') }} />}</div>
       {!first && <p className="hint">“Unisci” aggiunge le novità e tiene i dati di questo dispositivo{d.meta.demo ? ' (per ora sono quelli di esempio)' : ''}. “Sostituisci tutto” li cancella e li rimpiazza.</p>}</>}

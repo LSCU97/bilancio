@@ -2,16 +2,18 @@ import Dexie, { type Table } from 'dexie'
 import { todayISO } from './core/dates'
 import { empty, merge, type MergeResult } from './core/merge'
 import { occTx, occurrences } from './core/recurring'
+import type { TaxItem } from './core/tax/types'
 import { TABLES, type Account, type Budget, type Category, type Goal, type Rec, type Recurring, type Snapshot, type TableName, type Tables, type Tx } from './core/types'
 
 interface Meta { key: string; value: unknown }
 class DB extends Dexie {
   accounts!: Table<Account, string>; categories!: Table<Category, string>; txs!: Table<Tx, string>
   budgets!: Table<Budget, string>; goals!: Table<Goal, string>; recurrings!: Table<Recurring, string>
-  meta!: Table<Meta, string>
+  tax!: Table<TaxItem, string>; meta!: Table<Meta, string>
   constructor() {
     super('bilancio')
     this.version(1).stores({ accounts: 'id', categories: 'id', txs: 'id,date', budgets: 'id', goals: 'id', recurrings: 'id', meta: 'key' })
+    this.version(2).stores({ tax: 'id,year' })
   }
 }
 export const db = new DB()

@@ -28,7 +28,19 @@ Il backup è cifrato con AES-256-GCM e chiave derivata dalla password (PBKDF2-SH
 
 Movimenti automatici e righe importate dalla banca hanno un identificativo calcolato dal contenuto: registrarli su due dispositivi, o importare due volte lo stesso estratto conto, non crea doppioni.
 
-## Prossime parti
+### Conguaglio 730
 
-1. Calcolo conguaglio a debito o a favore 730
-2. Previsione di investimenti, con titoli e debiti
+`src/core/tax/` ricalcola il prospetto di liquidazione (730-3) dai cedolini o dalla CU:
+
+- `rules.ts`: regole nazionali per anno. Per aggiungere un anno si aggiunge una voce a `RULES` e si rivedono le funzioni.
+- `local.ts`: addizionali regionali, con soglie e detrazioni di ogni regione.
+- `comuni.txt`: aliquote di tutti i comuni, generato da `scripts/comuni.py` dagli elenchi ufficiali.
+- `engine.ts`: previsione di fine anno, calcolo dei righi, saldo, acconti e spiegazioni.
+
+Fonti: istruzioni 730/2026, bozza delle istruzioni 730/2027, circolare 4/E del 16 maggio 2025 (Agenzia delle Entrate); addizionali regionali e comunali 2025 e 2026 (Dipartimento delle Finanze, dicembre 2026). Il risultato è una stima. **Da rivedere quando escono le istruzioni definitive del 730/2027.**
+
+Non sono previsti: dichiarazione congiunta, redditi esteri, regime agevolato degli impatriati, crediti d'imposta del quadro G, plusvalenze e redditi di pensione.
+
+## Prossima parte
+
+Previsione di investimenti, con titoli e debiti.

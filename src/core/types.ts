@@ -1,3 +1,5 @@
+import type { TaxItem } from './tax/types'
+
 export interface Rec {
   id: string; updatedAt: number; deleted?: boolean
   /** Pagamento annullato: la scadenza torna tra quelle da pagare. */
@@ -29,8 +31,10 @@ export interface Recurring extends Rec {
   auto: boolean
 }
 export interface Tables {
-  accounts: Account; categories: Category; txs: Tx; budgets: Budget; goals: Goal; recurrings: Recurring
+  accounts: Account; categories: Category; txs: Tx; budgets: Budget; goals: Goal; recurrings: Recurring; tax: TaxItem
 }
 export type TableName = keyof Tables
-export const TABLES: TableName[] = ['accounts', 'categories', 'txs', 'budgets', 'goals', 'recurrings']
+export const TABLES: TableName[] = ['accounts', 'categories', 'txs', 'budgets', 'goals', 'recurrings', 'tax']
+/** Archivi aggiunti dopo la prima versione: i backup più vecchi non li contengono. */
+export const LATER: TableName[] = ['tax']
 export type Snapshot = { [K in TableName]: Rec[] }

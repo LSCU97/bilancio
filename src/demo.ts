@@ -1,6 +1,8 @@
 import { addDays, addMonths, monthOf, shiftMonth, todayISO } from './core/dates'
 import { empty } from './core/merge'
 import { occId } from './core/recurring'
+import { YEARS } from './core/tax/rules'
+import type { TaxItem } from './core/tax/types'
 import type { Snapshot, Tx } from './core/types'
 import { replaceAll, runAutomatic, setMeta } from './db'
 
@@ -42,6 +44,13 @@ export function demoData(today: string): Snapshot {
     { id: 'd-cond', updatedAt: 1, name: 'Rata del condominio', type: 'out', cents: 13500, accountId: 'd-banca', categoryId: 'cat_casa', freq: 'm3', start: addDays(today, -2), activeFrom: addDays(today, -2), auto: false }] as never
   s.budgets = [['spesa', 32000], ['ristoranti', 9000], ['trasporti', 15000], ['acquisti', 12000]].map(([c, cents]) => ({ id: 'bud_cat_' + c, updatedAt: 1, categoryId: 'cat_' + c, cents })) as never
   s.goals = [{ id: 'd-g1', updatedAt: 1, name: 'Vacanze estive', target: 150000, saved: 62000, due: addMonths(today, 6) }, { id: 'd-g2', updatedAt: 1, name: 'Fondo imprevisti', target: 300000, saved: 210000 }] as never
+  const year = Math.min(Math.max(...YEARS), +today.slice(0, 4)), tax = (id: string, kind: TaxItem['kind'], data: unknown) => s.tax.push({ id: 'd-' + id, updatedAt: 1, year, kind, data } as TaxItem)
+  tax('scuola', 'job', { name: 'Istituto scolastico', type: 'noipa', fixed: false, from: '2019-09-01', to: `${year}-12-31`, m13: true, m14: false })
+  tax('uni', 'job', { name: 'Università', type: 'cococo', fixed: true, from: `${year}-03-01`, to: `${year}-05-31`, m13: false, m14: false, cu: { income: 40000, irpef: 0 } })
+  tax('conf', 'job', { name: 'Seminario', type: 'occasionale', fixed: false, from: `${year}-10-01`, to: `${year}-10-31`, m13: false, m14: false, cu: { income: 15800, irpef: 3160 } })
+  tax('slip', 'slip', { jobId: 'd-scuola', month: Math.max(1, +today.slice(5, 7) - 1), ytd: true, income: 193000 * Math.max(1, +today.slice(5, 7) - 1), irpef: 21400 * Math.max(1, +today.slice(5, 7) - 1) })
+  tax('med', 'expense', { code: 'sanitarie', amount: 61240, note: 'Dentista e farmacia' })
+  s.tax.push({ id: `tax_${year}_profile`, updatedAt: 1, year, kind: 'profile', data: { region: '08', comune: 'H501' } } as TaxItem)
   return s
 }
 export async function loadDemo() {

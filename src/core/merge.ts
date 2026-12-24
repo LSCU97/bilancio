@@ -1,4 +1,4 @@
-import { TABLES, type Rec, type Snapshot, type TableName } from './types'
+import { LATER, TABLES, type Rec, type Snapshot, type TableName } from './types'
 
 /** Vince la modifica più recente; a parità, una scelta fissa uguale su ogni dispositivo. */
 export function wins(incoming: Rec, local: Rec): boolean {
@@ -29,6 +29,7 @@ export const empty = (): Snapshot => Object.fromEntries(TABLES.map(t => [t, []])
 export function checkSnapshot(x: unknown): Snapshot {
   const out = empty(), src = (x ?? {}) as Record<TableName, unknown>
   for (const t of TABLES) {
+    if (src[t] === undefined && LATER.includes(t)) continue
     if (!Array.isArray(src[t])) throw new Error('Il backup è incompleto o danneggiato.')
     for (const r of src[t] as Rec[]) {
       if (!r || typeof r.id !== 'string' || !Number.isFinite(r.updatedAt)) throw new Error('Il backup contiene dati non validi.')

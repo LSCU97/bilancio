@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
+import { checkSnapshot } from '../src/core/merge'
 import { applyMerge, db, remove, replaceAll, runAutomatic, save, seed, snapshot, wipe } from '../src/db'
 
 const account = { id: 'a', name: 'Banca', kind: 'banca' as const, opening: 0, openingDate: '2026-01-01', order: 0 }
@@ -39,4 +40,18 @@ it('ripristinare un dato eliminato lo rende di nuovo visibile', async () => {
   expect((await db.accounts.get('a'))!.name).toBeUndefined()
   await save('accounts', account)
   expect((await db.accounts.get('a'))!.deleted).toBeUndefined()
+})
+
+it('un backup creato prima della sezione 730 si apre ancora e non tocca i dati del 730', async () => {
+  const old = await snapshot() as Partial<Awaited<ReturnType<typeof snapshot>>>; delete old.tax
+  const item = { id: 'tax_2026_profile', year: 2026, kind: 'profile' as const, data: { region: '08' } }
+  await save('tax', item); await applyMerge(checkSnapshot(JSON.parse(JSON.stringify(old))))
+  expect(await db.tax.get(item.id)).toMatchObject({ data: { region: '08' } })
+})
+it('i cedolini inseriti su telefono e PC si sommano; a parità di mese vince il più recente', async () => {
+  const slip = (month: number, income: number) => ({ id: `slip_j_${month}`, year: 2026, kind: 'slip' as const, data: { jobId: 'j', month, income, irpef: 0 } })
+  await save('tax', slip(1, 100)); const base = await snapshot()
+  await save('tax', slip(2, 200)); await save('tax', slip(1, 150)); const phone = await snapshot()
+  await replaceAll(base); await save('tax', slip(3, 300)); await applyMerge(phone)
+  expect((await db.tax.toArray()).map(x => (x.data as { income: number }).income).sort()).toEqual([150, 200, 300])
 })

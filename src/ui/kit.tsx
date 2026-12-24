@@ -4,6 +4,7 @@ import {
   Ticket, Undo2, UtensilsCrossed, X, Zap, Banknote, CreditCard, PiggyBank, type LucideIcon,
 } from 'lucide-react'
 import type { AccountKind, Budget, Account, Category, Goal, Recurring, Tx } from '../core/types'
+import type { TaxItem } from '../core/tax/types'
 import { parseMoney } from '../core/money'
 
 export const CAT_ICONS: Record<string, LucideIcon> = {
@@ -16,7 +17,7 @@ export const KINDS: Record<AccountKind, { label: string; icon: LucideIcon }> = {
 }
 
 export interface Data {
-  accounts: Account[]; cats: Category[]; txs: Tx[]; budgets: Budget[]; goals: Goal[]; recs: Recurring[]
+  accounts: Account[]; cats: Category[]; txs: Tx[]; budgets: Budget[]; goals: Goal[]; recs: Recurring[]; tax: TaxItem[]
   /** Id di movimento già usati, anche se eliminati. */
   seen: Set<string>
   meta: Record<string, unknown>; today: string
