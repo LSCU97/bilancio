@@ -1,0 +1,7 @@
+node_modules
+dist
+dist-preview
+*.log
+# Mai pubblicare dati personali
+*.bilancio.json
+*.bilancio.txt
